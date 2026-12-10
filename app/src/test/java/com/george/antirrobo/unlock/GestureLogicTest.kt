@@ -129,4 +129,81 @@ class GestureLogicTest {
         assertEquals(1, d.currentStep(1_000L))
         assertEquals(0, d.currentStep(4_000L))
     }
+
+    // ---------- v0.1.8 ----------
+
+    @Test fun fullWidthSwipeAcceptsRightHalf() {
+        val s = SwipeUnlockDetector(startMaxXFraction = 1f)
+        s.onDown(w * 0.8f, h * 0.7f, w, h, 0L)
+        assertEquals(SwipeUnlockDetector.Outcome.SWIPE_OK, s.onEnd(w * 0.8f, h * 0.3f, h, 500L))
+    }
+
+    @Test fun earlyFiresOncePast30PercentWithVolume() {
+        val s = SwipeUnlockDetector(startMaxXFraction = 1f)
+        s.onDown(300f, h * 0.8f, w, h, 0L)
+        assertEquals(false, s.tryEarly(300f, h * 0.7f, h, 100L, true))   // solo 10 %
+        assertEquals(true, s.tryEarly(300f, h * 0.48f, h, 300L, true))   // 32 %
+        assertEquals(false, s.tryEarly(300f, h * 0.3f, h, 400L, true))   // ya disparó
+        assertEquals(SwipeUnlockDetector.Outcome.NONE, s.onEnd(300f, h * 0.2f, h, 500L))
+    }
+
+    @Test fun earlyDoesNotFireWithoutVolumeButUpStillEvaluates() {
+        val s = SwipeUnlockDetector(startMaxXFraction = 1f)
+        s.onDown(300f, h * 0.8f, w, h, 0L)
+        assertEquals(false, s.tryEarly(300f, h * 0.4f, h, 300L, false))
+        // Después el volumen se activa en un MOVE posterior → dispara.
+        assertEquals(true, s.tryEarly(300f, h * 0.38f, h, 500L, true))
+    }
+
+    @Test fun earlyRespectsZoneAndTime() {
+        val left = SwipeUnlockDetector() // mitad izquierda
+        left.onDown(w * 0.8f, h * 0.8f, w, h, 0L)
+        assertEquals(false, left.tryEarly(w * 0.8f, h * 0.3f, h, 300L, true))
+        val slow = SwipeUnlockDetector(startMaxXFraction = 1f)
+        slow.onDown(100f, h * 0.8f, w, h, 0L)
+        assertEquals(false, slow.tryEarly(100f, h * 0.3f, h, 5_000L, true))
+    }
+
+    @Test fun describeIncludesCoordinatesAndPercent() {
+        val s = SwipeUnlockDetector(startMaxXFraction = 1f)
+        s.onDown(100f, 1000f, w, h, 0L)
+        val d = s.describe(110f, 700f, h)
+        assertEquals(true, d.contains("inicio=(100,1000)") && d.contains("fin=(110,700)") && d.contains("dy=300px"))
+    }
+
+    @Test fun movedUpDetectsUpwardOnly() {
+        assertEquals(true, SwipeUnlockDetector.movedUp(1000f, 800f, 100f))
+        assertEquals(false, SwipeUnlockDetector.movedUp(1000f, 950f, 100f))
+        assertEquals(false, SwipeUnlockDetector.movedUp(1000f, 1200f, 100f))
+    }
+
+    @Test fun pulseCountsAsVolumeButKeysAreSeparate() {
+        val t = VolumeHoldTracker()
+        t.onPulse(1_000L)
+        assertEquals(true, t.activeDuring(900L, 1_500L))
+        assertEquals(false, t.activeByKeys(900L, 1_500L))
+        assertEquals(true, t.activeByPulse(900L, 1_500L))
+        assertEquals(true, t.pulseRecent(1_500L))
+        assertEquals(false, t.pulseRecent(3_000L))
+        assertEquals(false, t.activeDuring(10_000L, 11_000L))
+        t.reset()
+        assertEquals(false, t.activeDuring(900L, 1_500L))
+    }
+
+    @Test fun volumeFallbackDecisions() {
+        // Sin overlay encima: no cuenta (uso normal del teléfono).
+        assertEquals(false, VolumeFallbackLogic.shouldCount(false, 5_000, 0, 4, 3, null, 0))
+        // Con overlay: cuenta.
+        assertEquals(true, VolumeFallbackLogic.shouldCount(true, 5_000, 0, 4, 3, null, 0))
+        // Cambios propios (silencio al entrar): se ignoran.
+        assertEquals(false, VolumeFallbackLogic.shouldCount(true, 5_000, 6_000, 0, 4, null, 0))
+        // Eco de lo que restauramos.
+        assertEquals(false, VolumeFallbackLogic.shouldCount(true, 5_000, 0, 3, 4, 3, 4_800))
+        assertEquals(true, VolumeFallbackLogic.shouldCount(true, 5_000, 0, 3, 4, 3, 1_000))
+        // Sin cambio real.
+        assertEquals(false, VolumeFallbackLogic.shouldCount(true, 5_000, 0, 3, 3, null, 0))
+        assertEquals(3, VolumeFallbackLogic.restoreTarget(3, 4))
+        assertEquals(null, VolumeFallbackLogic.restoreTarget(null, 4))
+        assertEquals(null, VolumeFallbackLogic.restoreTarget(4, 4))
+    }
 }

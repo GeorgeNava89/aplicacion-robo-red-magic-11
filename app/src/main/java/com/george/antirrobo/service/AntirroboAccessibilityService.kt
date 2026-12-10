@@ -39,6 +39,7 @@ class AntirroboAccessibilityService : AccessibilityService() {
 
     private val main = Handler(Looper.getMainLooper())
     private var screenReceiver: ScreenStateReceiver? = null
+    private var volumeFallback: com.george.antirrobo.unlock.VolumeFallbackDetector? = null
     private var pendingDismiss: Runnable? = null
     @Volatile private var lastOwnBackAt = 0L
 
@@ -56,6 +57,11 @@ class AntirroboAccessibilityService : AccessibilityService() {
         }
         screenReceiver = recv
         recv.register(this)
+        // v0.1.8: respaldo de volumen por si Nubia no entrega las teclas con overlay.
+        volumeFallback = com.george.antirrobo.unlock.VolumeFallbackDetector(this) {
+            FakeOffController.isActive || FakeOffController.isAnimating ||
+                LockModeController.isCovering || FakeOffController.decoyShownAt() > 0L
+        }.also { it.register() }
         // Si estábamos armados y el servicio se reinició, no reentramos solos
         // al apagado falso (el overlay se perdió; el silencer ya restauró en Application).
     }
@@ -156,6 +162,8 @@ class AntirroboAccessibilityService : AccessibilityService() {
     }
 
     private fun cleanup(reason: String) {
+        volumeFallback?.unregister()
+        volumeFallback = null
         LockModeController.unbind()
         pendingDismiss?.let { main.removeCallbacks(it) }
         pendingDismiss = null

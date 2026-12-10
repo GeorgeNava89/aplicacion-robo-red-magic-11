@@ -104,6 +104,7 @@ object FakeOffController {
         EventLog.i(TAG, "Entrando a apagado falso. Motivo: $reason")
         AppStatus.setLastEvent("Apagado falso: $reason")
 
+        com.george.antirrobo.unlock.VolumeFallbackDetector.markOwnChanges()
         val sil = AudioAndLightsSilencer(service)
         silencer = sil
         UnlockComboDetector.reset()
@@ -169,6 +170,7 @@ object FakeOffController {
             main.post { exit(reason) }
             return
         }
+        com.george.antirrobo.unlock.VolumeFallbackDetector.markOwnChanges()
         val was = active.getAndSet(false)
         val hadOverlay = overlay != null
         // v0.1.3: también se quitan el menú falso y cualquier animación.

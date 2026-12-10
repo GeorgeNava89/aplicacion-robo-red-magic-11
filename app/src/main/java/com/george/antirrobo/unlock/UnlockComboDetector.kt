@@ -37,11 +37,32 @@ object UnlockComboDetector {
         }
     }
 
+    /** v0.1.8: volumen detectado por la vía de RESPALDO (broadcast / observador). */
+    @Synchronized
+    fun onFallbackVolume(source: String) {
+        val t = SystemClock.uptimeMillis()
+        val keysRecent = tracker.held || (tracker.lastDownAt != Long.MIN_VALUE && t - tracker.lastDownAt < 1_500L)
+        tracker.onPulse(t)
+        lastFallbackSource = source
+        EventLog.i(TAG, "Volumen detectado por RESPALDO ($source)" + if (keysRecent) " [onKeyEvent también lo vio]" else " [onKeyEvent NO lo vio]")
+        listener?.invoke()
+    }
+
+    @Volatile private var lastFallbackSource = ""
+
     @Synchronized
     fun volumeActiveDuring(from: Long, to: Long): Boolean = tracker.activeDuring(from, to)
 
+    /** Para la bitácora: qué vía detectó el volumen en la ventana. */
     @Synchronized
-    fun isVolumeHeld(): Boolean = tracker.held
+    fun volumeSource(from: Long, to: Long): String = when {
+        tracker.activeByKeys(from, to) -> "teclas (onKeyEvent)"
+        tracker.activeByPulse(from, to) -> "respaldo ($lastFallbackSource)"
+        else -> "NINGUNA"
+    }
+
+    @Synchronized
+    fun isVolumeHeld(): Boolean = tracker.held || tracker.pulseRecent(SystemClock.uptimeMillis())
 
     @Synchronized
     fun reset() = tracker.reset()

@@ -118,8 +118,10 @@ class SwipeUnlockDetector(
     var startTime = 0L
         private set
     private var startedInZone = false
+    private var fired = false
 
     fun onDown(x: Float, y: Float, w: Float, h: Float, now: Long) {
+        fired = false
         tracking = true
         startX = x; startY = y; lastX = x; lastY = y
         startTime = now
@@ -137,8 +139,10 @@ class SwipeUnlockDetector(
     fun onEnd(x: Float?, y: Float?, h: Float, now: Long): Outcome {
         if (!tracking) return Outcome.NONE
         tracking = false
-        val ex = x ?: lastX
-        val ey = y ?: lastY
+        return classify(x ?: lastX, y ?: lastY, h, now)
+    }
+
+    private fun classify(ex: Float, ey: Float, h: Float, now: Long): Outcome {
         val dy = startY - ey
         val dx = ex - startX
         return when {
@@ -149,6 +153,38 @@ class SwipeUnlockDetector(
             else -> Outcome.SWIPE_OK
         }
     }
+
+    /**
+     * v0.1.8: evaluación ANTICIPADA durante ACTION_MOVE. Si el deslizamiento ya
+     * pasó el 30 % de la altura hacia arriba (y cumple zona, verticalidad y
+     * tiempo) y el volumen está activo, dispara YA (una sola vez) sin esperar a
+     * levantar el dedo. Si el volumen aún no está activo, no consume nada: se
+     * puede volver a intentar en el siguiente MOVE o en UP/CANCEL.
+     */
+    fun tryEarly(x: Float, y: Float, h: Float, now: Long, volumeActive: Boolean): Boolean {
+        if (!tracking || fired) return false
+        lastX = x; lastY = y
+        if (!volumeActive) return false
+        if (classify(x, y, h, now) != Outcome.SWIPE_OK) return false
+        fired = true
+        tracking = false
+        return true
+    }
+
+    /** Texto para la bitácora: inicio, fin, desplazamientos y zona. */
+    fun describe(x: Float?, y: Float?, h: Float): String {
+        val ex = x ?: lastX
+        val ey = y ?: lastY
+        val dy = startY - ey
+        return "inicio=(${startX.toInt()},${startY.toInt()}) fin=(${ex.toInt()},${ey.toInt()}) " +
+            "dy=${dy.toInt()}px (${(100 * dy / h.coerceAtLeast(1f)).toInt()}% de alto, mín ${(minDyFraction * 100).toInt()}%) " +
+            "dx=${(ex - startX).toInt()}px enZona=$startedInZone"
+    }
+
+    companion object {
+        /** ¿Fue un movimiento hacia arriba de al menos [minPx]? (para no cerrar el menú falso). */
+        fun movedUp(startY: Float, endY: Float, minPx: Float): Boolean = startY - endY >= minPx
+    }
 }
 
 /**
@@ -158,6 +194,21 @@ class SwipeUnlockDetector(
 class VolumeHoldTracker(private val graceMs: Long = 800L) {
     var held: Boolean = false
         private set
+    /** v0.1.8: último "pulso" de volumen detectado por la vía de respaldo (no por onKeyEvent). */
+    var lastPulseAt: Long = Long.MIN_VALUE
+        private set
+
+    fun onPulse(now: Long) {
+        lastPulseAt = now
+    }
+
+    /** Pulso (respaldo) cercano a la ventana [from]..[to]. */
+    fun activeByPulse(from: Long, to: Long): Boolean =
+        lastPulseAt != Long.MIN_VALUE && lastPulseAt >= from - graceMs && lastPulseAt <= to + graceMs
+
+    /** ¿Hubo un pulso en los últimos [ms] antes de [now]? (indicador "volumen detectado"). */
+    fun pulseRecent(now: Long, ms: Long = 700L): Boolean =
+        lastPulseAt != Long.MIN_VALUE && now - lastPulseAt in 0..ms
     var lastDownAt: Long = Long.MIN_VALUE
         private set
     var lastUpAt: Long = Long.MIN_VALUE
@@ -177,10 +228,14 @@ class VolumeHoldTracker(private val graceMs: Long = 800L) {
         held = false
         lastDownAt = Long.MIN_VALUE
         lastUpAt = Long.MIN_VALUE
+        lastPulseAt = Long.MIN_VALUE
     }
 
-    /** ¿Hubo volumen activo en algún momento entre [from] y [to]? */
-    fun activeDuring(from: Long, to: Long): Boolean {
+    /** ¿Hubo volumen activo (teclas o respaldo) entre [from] y [to]? */
+    fun activeDuring(from: Long, to: Long): Boolean = activeByKeys(from, to) || activeByPulse(from, to)
+
+    /** Solo por teclas (onKeyEvent). */
+    fun activeByKeys(from: Long, to: Long): Boolean {
         if (held) return true
         if (lastDownAt == Long.MIN_VALUE) return false
         // Presionado antes de terminar y soltado después de empezar (con margen).

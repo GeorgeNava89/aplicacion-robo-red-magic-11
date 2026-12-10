@@ -77,6 +77,7 @@ object LockModeController {
         main.removeCallbacksAndMessages(null)
         if (demo) main.postDelayed({ deactivate("fin de la prueba (30 s)") }, DEMO_MS)
         showOverlay(service)
+        com.george.antirrobo.unlock.VolumeFallbackDetector.markOwnChanges()
         // v0.1.6: llamadas → solo No Molestar + timbre en silencio (sin tocar brillo ni luces).
         try {
             com.george.antirrobo.fakeoff.AudioAndLightsSilencer(service).silence(screenAndLights = false)
@@ -164,6 +165,7 @@ object LockModeController {
             main.post { deactivate(reason) }
             return
         }
+        com.george.antirrobo.unlock.VolumeFallbackDetector.markOwnChanges()
         serviceRef?.get()?.let { AppPreferences.get(it).lockModeActive = false }
         main.removeCallbacksAndMessages(null)
         isActive = false

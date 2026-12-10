@@ -183,7 +183,8 @@ class FakeOffOverlay(
     }
 
     private val taps = TapSequenceDetector()
-    private val swipe = SwipeUnlockDetector()
+    // v0.1.8: el inicio del deslizamiento usa TODO el ancho (como el menú falso).
+    private val swipe = SwipeUnlockDetector(startMaxXFraction = 1f)
 
     /**
      * v0.1.3: el manejo de toques usa la lógica pura de GestureLogic.kt,
@@ -226,7 +227,19 @@ class FakeOffOverlay(
                     swipe.onDown(x, y, w, h, event.eventTime)
                 }
             }
-            MotionEvent.ACTION_MOVE -> swipe.onMove(event.rawX, event.rawY)
+            MotionEvent.ACTION_MOVE -> {
+                swipe.onMove(event.rawX, event.rawY)
+                // v0.1.8: evaluación anticipada: al pasar el 30 % hacia arriba con volumen activo.
+                val vol = UnlockComboDetector.volumeActiveDuring(swipe.startTime, event.eventTime)
+                if (swipe.tryEarly(event.rawX, event.rawY, h, event.eventTime, vol)) {
+                    EventLog.i(
+                        TAG,
+                        "Deslizamiento VÁLIDO (anticipado, en MOVE): ${swipe.describe(event.rawX, event.rawY, h)} " +
+                            "volumen=${UnlockComboDetector.volumeSource(swipe.startTime, event.eventTime)}",
+                    )
+                    onVolumeSwipe()
+                }
+            }
             MotionEvent.ACTION_UP -> evaluateSwipe(event.rawX, event.rawY, h, event.eventTime, cancelled = false)
             MotionEvent.ACTION_CANCEL -> evaluateSwipe(null, null, h, event.eventTime, cancelled = true)
         }
@@ -336,14 +349,14 @@ class FakeOffOverlay(
     private fun evaluateSwipe(x: Float?, y: Float?, h: Float, now: Long, cancelled: Boolean) {
         val outcome = swipe.onEnd(x, y, h, now)
         if (outcome == SwipeUnlockDetector.Outcome.NONE) return
-        if (outcome != SwipeUnlockDetector.Outcome.SWIPE_OK) {
-            if (outcome != SwipeUnlockDetector.Outcome.TOO_SHORT) {
-                EventLog.i(TAG, "Deslizamiento descartado: $outcome (cancel=$cancelled)")
-            }
-            return
-        }
+        // v0.1.8: SIEMPRE se registra el resultado (también TOO_SHORT).
         val volume = UnlockComboDetector.volumeActiveDuring(swipe.startTime, now)
-        EventLog.i(TAG, "Deslizamiento válido (cancel=$cancelled), volumen activo=$volume")
+        EventLog.i(
+            TAG,
+            "Deslizamiento fin: resultado=$outcome cancel=$cancelled volumenActivo=$volume " +
+                "vía=${UnlockComboDetector.volumeSource(swipe.startTime, now)} ${swipe.describe(x, y, h)}",
+        )
+        if (outcome != SwipeUnlockDetector.Outcome.SWIPE_OK) return
         if (volume) onVolumeSwipe() else onSwipeWithoutVolume()
     }
 

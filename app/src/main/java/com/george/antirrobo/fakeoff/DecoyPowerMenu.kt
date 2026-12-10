@@ -63,6 +63,9 @@ class DecoyPowerMenu(
      * Se observa TODO toque antes que los botones: si fue Volumen + deslizar
      * hacia arriba, se abre el menú real y ese toque no llega a los botones.
      */
+    private var gestureStartY = 0f
+    private var swipedUp = false
+
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
         if (done) return true
         val w = width.toFloat()
@@ -70,27 +73,74 @@ class DecoyPowerMenu(
         val loc = IntArray(2).also { getLocationOnScreen(it) }
         val x = e.rawX - loc[0]
         val y = e.rawY - loc[1]
+        val combo = com.george.antirrobo.unlock.UnlockComboDetector
+        val upMinPx = 48 * resources.displayMetrics.density
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> swipe.onDown(x, y, w, h, e.eventTime)
-            MotionEvent.ACTION_MOVE -> swipe.onMove(x, y)
+            MotionEvent.ACTION_DOWN -> {
+                swipe.onDown(x, y, w, h, e.eventTime)
+                gestureStartY = y
+                swipedUp = false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                swipe.onMove(x, y)
+                if (com.george.antirrobo.unlock.SwipeUnlockDetector.movedUp(gestureStartY, y, upMinPx)) swipedUp = true
+                // v0.1.8: evaluación anticipada al pasar el 30 % hacia arriba con volumen activo.
+                val vol = combo.volumeActiveDuring(swipe.startTime, e.eventTime)
+                if (swipe.tryEarly(x, y, h, e.eventTime, vol)) {
+                    EventLog.i(
+                        TAG,
+                        "Deslizamiento VÁLIDO (anticipado, en MOVE): ${swipe.describe(x, y, h)} " +
+                            "vía=${combo.volumeSource(swipe.startTime, e.eventTime)}",
+                    )
+                    cancelChildren(e)
+                    finish(onVolumeSwipe, "volumen + deslizar → menú real")
+                    return true
+                }
+            }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 val cancelled = e.actionMasked == MotionEvent.ACTION_CANCEL
-                val outcome = swipe.onEnd(if (cancelled) null else x, if (cancelled) null else y, h, e.eventTime)
-                if (outcome == com.george.antirrobo.unlock.SwipeUnlockDetector.Outcome.SWIPE_OK) {
-                    val vol = com.george.antirrobo.unlock.UnlockComboDetector.volumeActiveDuring(swipe.startTime, e.eventTime)
-                    EventLog.i(TAG, "Deslizamiento en menú falso, volumen=$vol")
-                    if (vol) {
-                        // Se cancela el toque en los hijos para que no cuente como botón/afuera.
-                        val c = MotionEvent.obtain(e).apply { action = MotionEvent.ACTION_CANCEL }
-                        super.dispatchTouchEvent(c)
-                        c.recycle()
-                        finish(onVolumeSwipe, "volumen + deslizar → menú real")
-                        return true
-                    }
+                val ex = if (cancelled) null else x
+                val ey = if (cancelled) null else y
+                val outcome = swipe.onEnd(ex, ey, h, e.eventTime)
+                // v0.1.8: SIEMPRE se registra el resultado (también TOO_SHORT / NOT_IN_ZONE).
+                val vol = combo.volumeActiveDuring(swipe.startTime, e.eventTime)
+                if (outcome != com.george.antirrobo.unlock.SwipeUnlockDetector.Outcome.NONE) {
+                    EventLog.i(
+                        TAG,
+                        "Deslizamiento fin: resultado=$outcome cancel=$cancelled volumenActivo=$vol " +
+                            "vía=${combo.volumeSource(swipe.startTime, e.eventTime)} ${swipe.describe(ex, ey, h)} " +
+                            "subióAlgo=$swipedUp",
+                    )
+                }
+                if (outcome == com.george.antirrobo.unlock.SwipeUnlockDetector.Outcome.SWIPE_OK && vol) {
+                    cancelChildren(e)
+                    finish(onVolumeSwipe, "volumen + deslizar → menú real")
+                    return true
+                }
+                // v0.1.8: un deslizamiento hacia arriba (con o sin volumen, válido o no)
+                // NO es un "toque fuera": se cancela el toque para que no cierre el menú.
+                if (swipedUp && e.actionMasked == MotionEvent.ACTION_UP) {
+                    EventLog.i(TAG, "Deslizamiento hacia arriba: el menú NO se cierra (no es toque fuera)")
+                    cancelChildren(e)
+                    return true
                 }
             }
         }
         return super.dispatchTouchEvent(e)
+    }
+
+    private fun cancelChildren(e: MotionEvent) {
+        val c = MotionEvent.obtain(e).apply { action = MotionEvent.ACTION_CANCEL }
+        super.dispatchTouchEvent(c)
+        c.recycle()
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        // v0.1.8: pide al sistema no robarse los gestos de borde (Android lo limita a ~200 dp).
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            systemGestureExclusionRects = listOf(android.graphics.Rect(0, 0, right - left, bottom - top))
+        }
     }
 
     override fun dispatchDraw(canvas: Canvas) {

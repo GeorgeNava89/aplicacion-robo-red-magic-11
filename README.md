@@ -7,7 +7,7 @@ Paquete: `com.george.antirrobo`
 
 > **Esto es un prototipo del dueño del aparato, no un candado absoluto.** Sin root, Android no deja que una app atrape el botón de encendido *antes* que el sistema. El menú de apagado se detecta y se cierra lo más rápido posible, pero puede verse un instante, y alguien podría alcanzar a tocar “Apagar”. El reinicio forzado de hardware (encendido + volumen alrededor de 10 segundos) **no lo bloquea nadie**.
 
-> **Versión 0.1.7.** Ver *Cambios en v0.1.7*, *Cambios en v0.1.6*, *Cambios en v0.1.5*, *Cambios en v0.1.4*, *Cambios en v0.1.3*, *Cambios en v0.1.2*, *Cambios en v0.1.1* y *Huella digital en apagado falso* más abajo.
+> **Versión 0.1.8.** Ver *Cambios en v0.1.8*, *Cambios en v0.1.7*, *Cambios en v0.1.6*, *Cambios en v0.1.5*, *Cambios en v0.1.4*, *Cambios en v0.1.3*, *Cambios en v0.1.2*, *Cambios en v0.1.1* y *Huella digital en apagado falso* más abajo.
 
 Hay una **red de seguridad**: si el gesto de desbloqueo falla o algo sale mal, el teléfono se desbloquea solo a los **10 segundos** (configurable). El overlay se quita también si el servicio de accesibilidad se interrumpe o se destruye. El teléfono **nunca** queda bloqueado de forma permanente.
 
@@ -21,8 +21,8 @@ Hay una **red de seguridad**: si el gesto de desbloqueo falla o algo sale mal, e
   - Overlay negro a pantalla completa (`TYPE_ACCESSIBILITY_OVERLAY`, sin root), brillo al mínimo, audio en silencio (mejor si concediste No Molestar), vibración cancelada.
   - Intento **no verificado** de apagar las luces RGB laterales y el ventilador trasero de Nubia (no hay API pública; ver más abajo).
   - Se registra la ubicación de forma periódica en un archivo local y, si configuraste una URL, se hace POST al webhook.
-- **Apagado real** solo con un gesto oculto en el overlay, que abre el diálogo verdadero del sistema (`GLOBAL_ACTION_POWER_DIALOG`) y lo deja pasar. Los botones físicos no apagan el teléfono mientras está armado, *en la medida de lo posible*.
-- **Desbloqueo**: volumen mantenido (el servicio de accesibilidad **sí** recibe las teclas de volumen) **más** un deslizamiento en la pantalla, al mismo tiempo.
+- **Menú real del sistema** solo con un gesto oculto: mantén **volumen (+ o −)** y desliza hacia arriba (en el menú falso o en el apagado falso). Abre el diálogo verdadero (`GLOBAL_ACTION_POWER_DIALOG`) y lo deja pasar. Los botones físicos no apagan el teléfono mientras está armado, *en la medida de lo posible*.
+- **Desbloqueo del apagado falso**: **5 toques** en las esquinas y el centro (sup-izq → sup-der → inf-der → inf-izq → centro). Si el gesto falla, el teléfono se desbloquea solo a los 10 s.
 - **Auto-desbloqueo** con `Handler` en el hilo principal, un `HandlerThread` de respaldo y una revisión periódica del servicio en primer plano.
 - Pantalla de ajustes para armar/desarmar, el timeout, el webhook, el intervalo de ubicación y el estado de permisos, servicios y última ubicación.
 
@@ -97,9 +97,9 @@ Si encuentras el nombre exacto de un menú en tu firmware, anótalo; el modo dia
 
 1. Concede los permisos de la sección 3 y arma el modo. Debes ver la notificación permanente del servicio (silenciosa).  
 2. Pulsa **“Probar apagado falso”**. La pantalla se pone negra y casi sin brillo. A los N segundos (10 por defecto) debe volver sola. Comprueba que el sonido y la vibración regresan.  
-3. Entra otra vez a la prueba. Usa el **gesto de desbloqueo** (volumen + swipe). Debe salir de inmediato y cancelar el timer.  
-4. Entra otra vez y haz un swipe **sin** volumen: no debe desbloquear. Espera el auto-desbloqueo.  
-5. Entra otra vez y completa el **gesto de cinco toques**. Debe aparecer el diálogo real de apagado. Cancélalo.  
+3. Entra otra vez a la prueba. Haz los **5 toques** (esquinas y centro). Debe salir de inmediato y cancelar el timer. **No** debe abrir el menú de apagado real.  
+4. Entra otra vez, mantén **volumen** y desliza hacia arriba desde la mitad inferior (sin empezar en el borde de abajo): debe abrirse el **menú real del sistema**; cancélalo. Sin volumen, el deslizamiento no hace nada: espera el auto-desbloqueo.  
+5. Con el modo armado, mantén el botón de encendido (menú falso) y repite el deslizamiento con volumen: debe abrirse el menú real. Un deslizamiento hacia arriba **sin** volumen ya no cierra el menú falso.  
 6. Con el modo armado, una **pulsación corta** del botón de encendido o el tiempo de espera de pantalla deben **bloquear el teléfono normal**, SIN apagado falso. (Solo si activas “También al apagar la pantalla (SCREEN_OFF)” se comporta como en v0.1.0.)  
 7. Con el modo armado, una **pulsación larga** debe cerrar el menú real y mostrar el **menú falso** (o ir directo a negro si apagaste “Menú falso + animación”). Desliza para apagar → animación → apagado falso. **A los 10 s (o tu valor) la pantalla debe volver sola**, con brillo, sonido y No Molestar restaurados. Si no se cierra el menú, activa **“Registrar ventanas”**, repite y revisa `files/antirrobo_events.log` para ver el paquete y la clase reales de Nubia.  
 7b. Dentro del apagado falso, mantén volumen arriba/abajo: **no** debe cambiar el volumen, ni salir el panel, ni sonar, ni vibrar (ver límites de vibración abajo).  
@@ -236,6 +236,22 @@ app/src/main/java/com/george/antirrobo/
 ```
 
 ---
+
+## Cambios en v0.1.8
+
+Arreglos para **Volumen + deslizar hacia arriba = menú real del sistema**, que no funcionaba en el Red Magic 11 Pro:
+
+- **Todo el ancho:** en el apagado falso el deslizamiento ya puede empezar en cualquier parte de la mitad inferior (antes solo la mitad izquierda). Sigue igual en el menú falso.
+- **Se dispara en pleno movimiento:** en cuanto el dedo sube más del 30 % de la pantalla con el volumen activo, se abre el menú real, sin esperar a levantar el dedo (por si el sistema cancela el toque). También se sigue evaluando al levantar o cancelar.
+- **El menú falso ya no se cierra** al deslizar hacia arriba (con o sin volumen, válido o no). Antes contaba como “toque fuera”.
+- **Bitácora completa:** en los dos overlays siempre queda el resultado del deslizamiento (también `TOO_SHORT`), con coordenadas de inicio y fin, porcentaje de altura, si el volumen estaba activo, por qué vía se detectó y si fue `CANCEL`.
+- **Exclusión de gestos del sistema** también en el menú falso.
+- **Respaldo de volumen:** si Nubia no entrega las teclas de volumen al servicio mientras hay un overlay, la app escucha `VOLUME_CHANGED_ACTION` y los cambios de `Settings.System volume_*` como señal de “volumen presionado hace poco”, y regresa el volumen a su valor anterior. **No verificado en Red Magic**; la bitácora indica qué vía lo detectó.
+- README corregido (5 toques = desbloquear; volumen + deslizar = menú real).
+
+**Secuencia exacta:** (1) mantén **volumen + o −**; (2) con el volumen aún presionado, desliza hacia arriba **en vertical**, empezando entre ~45 % y ~85 % de la altura (no en el borde de abajo), al menos **30 %** de la pantalla y en menos de **4 s**.
+
+**Si falla**, busca en `files/antirrobo_events.log`: `Volumen DOWN` o `Volumen detectado por RESPALDO`; `Deslizamiento fin: resultado=…` (o `VÁLIDO (anticipado…)`); `Gesto VOLUME_SWIPE_UP … → REAL_POWER_DIALOG`; `GLOBAL_ACTION_POWER_DIALOG intento 1 → true/false`.
 
 ## Cambios en v0.1.7
 
